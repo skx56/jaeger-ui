@@ -24,6 +24,7 @@ import {
   spanFiltersEqual,
   TreeMode,
   withHiddenServices,
+  withSubtreeKeep,
   normalizeFilter,
 } from '../spanFilter';
 import { IOtelTrace } from '../../../types/otel';
@@ -138,40 +139,51 @@ export function resolveInitialFilter(
   search: string,
   sortedServiceNames: string[],
   rootServiceNames: Set<string>,
-  viewDefault: ISpanFilter | null = null
+  viewDefault: ISpanFilter | null = null,
+  routeSpanId?: string
 ): { filter: ISpanFilter; cleanSearch?: string } {
   const params = queryString.parse(search);
   const namesMode = TREE_PARAM in params;
   const treeMode: TreeMode = params[TREE_PARAM] === REMOVE_VALUE ? 'remove' : 'lift';
 
+  let filter: ISpanFilter;
+  let rewrite = false;
   if (!urlHasFilterParams(params)) {
-    let filter = viewDefault ?? EMPTY_SPAN_FILTER;
+    filter = viewDefault ?? EMPTY_SPAN_FILTER;
     if (namesMode || !viewDefault) filter = { ...filter, treeMode };
     const saved = readDefaultServices(sortedServiceNames, rootServiceNames, filter.treeMode);
-    return { filter: saved ? normalizeFilter(withHiddenServices(filter, saved)) : filter };
-  }
+    if (saved) filter = normalizeFilter(withHiddenServices(filter, saved));
+  } else {
+    const clauses = paramValues(params[CLAUSE_PARAM])
+      .map(decodeClause)
+      .filter((c): c is IClause => c !== null);
+    filter = normalizeFilter({ clauses, treeMode });
 
-  const clauses = paramValues(params[CLAUSE_PARAM])
-    .map(decodeClause)
-    .filter((c): c is IClause => c !== null);
-  let filter: ISpanFilter = normalizeFilter({ clauses, treeMode });
+    const legacy = params[LEGACY_SERVICE_PARAM];
+    rewrite = typeof legacy === 'string' && legacy !== '';
+    if (rewrite) {
+      const decoded = decodeSvcFilter(sortedServiceNames, legacy as string);
+      if (decoded && !decoded.stale) {
+        const pruned = new Set(sortedServiceNames.filter(name => !decoded.visibleServices.has(name)));
+        filter = normalizeFilter(withHiddenServices(filter, pruned));
+        if (!namesMode) filter = { ...filter, treeMode: 'remove' };
+      }
+    }
 
-  const legacy = params[LEGACY_SERVICE_PARAM];
-  let rewrite = typeof legacy === 'string' && legacy !== '';
-  if (rewrite) {
-    const decoded = decodeSvcFilter(sortedServiceNames, legacy as string);
-    if (decoded && !decoded.stale) {
-      const pruned = new Set(sortedServiceNames.filter(name => !decoded.visibleServices.has(name)));
-      filter = normalizeFilter(withHiddenServices(filter, pruned));
-      if (!namesMode) filter = { ...filter, treeMode: 'remove' };
+    if (filter.treeMode === 'remove') {
+      const requested = hiddenServices(filter);
+      const sanitized = sanitizePrunedServices(requested, rootServiceNames);
+      if (!setsEqual(sanitized, requested)) {
+        filter = normalizeFilter(withHiddenServices(filter, sanitized));
+        rewrite = true;
+      }
     }
   }
 
-  if (filter.treeMode === 'remove') {
-    const requested = hiddenServices(filter);
-    const sanitized = sanitizePrunedServices(requested, rootServiceNames);
-    if (!setsEqual(sanitized, requested)) {
-      filter = normalizeFilter(withHiddenServices(filter, sanitized));
+  if (routeSpanId) {
+    const next = withSubtreeKeep(filter, routeSpanId);
+    if (!spanFiltersEqual(filter, next)) {
+      filter = next;
       rewrite = true;
     }
   }
@@ -256,7 +268,8 @@ type UseSpanFilterResult = {
 export function useSpanFilter(
   trace: IOtelTrace | TNil,
   detailPanelMode: SpanDetailPanelMode,
-  viewDefault: ISpanFilter | null = null
+  viewDefault: ISpanFilter | null = null,
+  routeSpanId?: string
 ): UseSpanFilterResult {
   const location = useLocation();
   const navigate = useNavigate();
@@ -331,7 +344,7 @@ export function useSpanFilter(
 
     const current = useTraceTimelineStore.getState().spanFilter;
     const resolve = (view: ISpanFilter | null) =>
-      resolveInitialFilter(location.search, sortedServiceNames, rootServiceNames, view);
+      resolveInitialFilter(location.search, sortedServiceNames, rootServiceNames, view, routeSpanId);
     const spans = latestProps.current.trace?.spans;
     const leavesNothing = (f: ISpanFilter) =>
       Boolean(spans?.length) && evaluateSpanFilter(spans!, f).filteredOutSpanIDs.size >= spans!.length;
@@ -372,6 +385,7 @@ export function useSpanFilter(
     traceID,
     setSpanFilter,
     viewDefault,
+    routeSpanId,
   ]);
 
   const applyFilter = useCallback(

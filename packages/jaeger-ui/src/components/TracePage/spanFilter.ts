@@ -27,7 +27,8 @@ export type Criterion =
   | { shape: 'text'; text: string }
   | { shape: 'set'; property: SetProperty; values: ReadonlyArray<string> }
   | { shape: 'range'; property: RangeProperty; min: number; max: number }
-  | { shape: 'attr'; text: string };
+  | { shape: 'attr'; text: string }
+  | { shape: 'subtree'; spanID: string };
 
 export type Verb = 'keep' | 'hide';
 
@@ -193,7 +194,22 @@ function compileCriterion(criterion: Criterion, spans: ReadonlyArray<IOtelSpan>)
       const needle = criterion.text.toLowerCase();
       return span => matchesAttribute(span, needle);
     }
+    case 'subtree': {
+      const rootID = criterion.spanID;
+      if (!spans.some(span => span.spanID === rootID)) return () => true;
+      return span => spanIsInSubtree(span, rootID);
+    }
   }
+}
+
+/** Whether `span` is `rootID` or a descendant of it, walking `parentSpan`. */
+function spanIsInSubtree(span: IOtelSpan, rootID: string): boolean {
+  let current: IOtelSpan | undefined = span;
+  while (current) {
+    if (current.spanID === rootID) return true;
+    current = current.parentSpan;
+  }
+  return false;
 }
 
 export interface ISpanFilterResult {
@@ -389,6 +405,16 @@ export function keepRange(filter: ISpanFilter, property: RangeProperty): { min: 
   return hasKeepRange ? { min, max: Math.max(min, max) } : null;
 }
 
+/** Replaces keep-subtree clauses with one for this span ID. */
+export function withSubtreeKeep(filter: ISpanFilter, spanID: string): ISpanFilter {
+  const trimmed = spanID.trim();
+  if (!trimmed) return filter;
+  return replaceClauses(filter, c => c.verb === 'keep' && c.criterion.shape === 'subtree', {
+    verb: 'keep',
+    criterion: { shape: 'subtree', spanID: trimmed },
+  });
+}
+
 /** Replaces the filter's keep clauses on the range property by one for the range, or removes them when null. */
 export function withKeepRange(
   filter: ISpanFilter,
@@ -443,6 +469,8 @@ export function describeCriterion(criterion: Criterion): string {
       };
       return `${PROPERTY_LABEL[criterion.property]}: ${format(criterion.min)} – ${format(criterion.max)}`;
     }
+    case 'subtree':
+      return `subtree: ${criterion.spanID}`;
   }
 }
 
@@ -469,6 +497,8 @@ function clauseRank(clause: IClause): number {
       return 6;
     case 'text':
       return 7;
+    case 'subtree':
+      return 8;
   }
 }
 
@@ -603,6 +633,8 @@ export function encodeClause(clause: IClause): string {
       return `${verb}:${c.property}:${[...c.values].sort().map(encodeSetValue).join(',')}`;
     case 'range':
       return `${verb}:${c.property}:${encodeRangeBound(c.property, c.min)}-${encodeRangeBound(c.property, c.max)}`;
+    case 'subtree':
+      return `${verb}:subtree:${c.spanID.trim()}`;
   }
 }
 
@@ -616,6 +648,10 @@ export function decodeClause(encoded: string): IClause | null {
   if (property === 'text' || property === 'attr') {
     const text = value.trim();
     return text ? { verb, criterion: { shape: property, text } } : null;
+  }
+  if (property === 'subtree') {
+    const spanID = value.trim();
+    return spanID ? { verb, criterion: { shape: 'subtree', spanID } } : null;
   }
   if (SET_PROPERTIES.has(property)) {
     // A service name is kept as written, blanks and the empty name included, because the trace

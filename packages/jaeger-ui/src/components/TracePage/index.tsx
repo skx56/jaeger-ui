@@ -45,6 +45,7 @@ import {
 } from './types';
 import { clauseDisabledReason, evaluateSpanFilter, GENAI_VIEW_FILTER } from './spanFilter';
 import { getUrl } from './url';
+import { parseTraceRouteId } from './url/trace-span-id';
 import ErrorMessage from '../common/ErrorMessage';
 import LoadingIndicator from '../common/LoadingIndicator';
 import { parseUiFind } from '../common/UiFindInput';
@@ -175,7 +176,7 @@ export function TracePageImpl(props: TProps) {
     onReloadTrace,
   } = props;
 
-  const id = params.id;
+  const { traceId: id, spanId: routeSpanId } = parseTraceRouteId(params.id);
   const {
     data: traceData,
     isPending: traceLoading,
@@ -212,7 +213,8 @@ export function TracePageImpl(props: TProps) {
   const { spanFilter, filterTrace, applyFilter, spanFilterNode } = useSpanFilter(
     traceData,
     detailPanelMode,
-    viewDefault
+    viewDefault,
+    routeSpanId
   );
   const { filteredOutSpanIDs } = useMemo(
     () => evaluateSpanFilter(traceData?.spans, spanFilter),
@@ -670,9 +672,9 @@ type TracePageProps = {
 
 export const TracePageRoute = (props: TracePageProps) => {
   const config = useConfig();
-  const traceID = props.params.id;
+  const { traceId: traceID } = parseTraceRouteId(props.params.id);
   const { data: traceData } = useTrace(traceID);
-  useNormalizeTraceId(traceID, traceData);
+  useNormalizeTraceId(props.params.id, traceData);
   // Uploads change only on the search page, which is unmounted on this route,
   // so the registry needs no subscription here. Recheck in the handler before
   // refetching to protect against a stale render.
@@ -688,7 +690,7 @@ export const TracePageRoute = (props: TracePageProps) => {
       {...props}
       uiFind={parseUiFind(props.location.search ?? '')}
       onReloadTrace={isUploaded ? undefined : onReloadTrace}
-      params={{ ...props.params, id: traceID }}
+      params={props.params}
       archiveEnabled={Boolean(config.archiveEnabled)}
       enableSidePanel={Boolean(config.traceTimeline?.enableSidePanel)}
       backendCapabilities={config.backendCapabilities}

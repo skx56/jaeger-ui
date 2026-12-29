@@ -147,6 +147,15 @@ describe('resolveInitialFilter', () => {
     expect(hiddenServices(result.filter).size).toBe(0);
   });
 
+  it('adds a keep-subtree clause from the /trace/{id}:{spanId} route', () => {
+    const result = resolveInitialFilter('', ['svc-a'], roots, null, 'child');
+    expect(result.filter.clauses).toEqual([
+      { verb: 'keep', criterion: { shape: 'subtree', spanID: 'child' } },
+    ]);
+    expect(result.cleanSearch).toBeDefined();
+    expect(result.cleanSearch).toContain('subtree');
+  });
+
   it('reads f clauses from the URL', () => {
     const result = resolveInitialFilter('?f=k%3Astatus%3Aerror&f=h%3Atext%3Afoo', ['svc-a'], roots);
     expect(result.filter).toEqual({

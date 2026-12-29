@@ -137,14 +137,14 @@ describe('<SpanTitle>', () => {
       expect(await screen.findByRole('tooltip')).toHaveTextContent('Copy deep link to this span');
     });
 
-    it('copies the URL of the page with the span ID as the uiFind parameter', async () => {
+    it('copies a URL that opens the subtree rooted at this span', async () => {
       window.history.pushState({}, '', '/trace/abcdef0123456789abcdef0123456789?uiFind=other');
       render(<SpanTitle span={child} focusSpan={focusSpan} filteredOutSpanIDs={NO_SPAN_IDS} />);
 
       fireEvent.click(deepLinkButton());
       await waitFor(() =>
         expect(copy).toHaveBeenCalledWith(
-          `${window.location.origin}/trace/abcdef0123456789abcdef0123456789?uiFind=2222222222222222`
+          `${window.location.origin}/trace/abcdef0123456789abcdef0123456789:2222222222222222`
         )
       );
     });

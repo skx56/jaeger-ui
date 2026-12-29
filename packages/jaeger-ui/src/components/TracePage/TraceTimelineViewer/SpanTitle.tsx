@@ -6,6 +6,7 @@ import { IoLinkOutline } from 'react-icons/io5';
 
 import AncestorsMenu from './AncestorsMenu';
 import CopyIcon from '../../common/CopyIcon';
+import prefixUrl from '../../../utils/prefix-url';
 import { IOtelSpan } from '../../../types/otel';
 
 import './SpanTitle.css';
@@ -26,7 +27,9 @@ const DEEP_LINK_LABEL = 'Copy deep link to this span';
  */
 export default function SpanTitle({ span, focusSpan, filteredOutSpanIDs }: SpanTitleProps) {
   const { serviceName } = span.resource;
-  const deepLinkCopyText = `${window.location.origin}${window.location.pathname}?uiFind=${span.spanID}`;
+  const deepLinkCopyText = span.traceID
+    ? `${window.location.origin}${prefixUrl(`/trace/${span.traceID}:${span.spanID}`)}`
+    : `${window.location.origin}${window.location.pathname}?uiFind=${span.spanID}`;
   return (
     <div className="SpanTitle">
       <div className="SpanTitle--name" title={`${serviceName}::${span.name}`}>
