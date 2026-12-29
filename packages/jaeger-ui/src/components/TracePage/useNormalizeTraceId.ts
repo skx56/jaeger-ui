@@ -5,6 +5,7 @@ import * as React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 
 import { getUrl } from './url';
+import { ensureSubtreeSearch, parseTraceRouteId } from './url/trace-span-id';
 import type { IOtelTrace } from '../../types/otel';
 
 /**
@@ -20,9 +21,13 @@ export function useNormalizeTraceId(urlTraceId: string, trace: IOtelTrace | unde
   React.useEffect(() => {
     if (!trace) return;
     const canonicalId = trace.traceID;
-    if (canonicalId && canonicalId !== urlTraceId) {
+    const { spanId } = parseTraceRouteId(urlTraceId);
+    const search = spanId ? ensureSubtreeSearch(location.search, spanId) : location.search;
+    const pathDiffers = Boolean(canonicalId && canonicalId !== urlTraceId);
+    const searchDiffers = search !== location.search;
+    if (pathDiffers || searchDiffers) {
       const url = getUrl(canonicalId);
-      navigate(`${url}${location.search}`, { replace: true, state: location.state });
+      navigate(`${url}${search}`, { replace: true, state: location.state });
     }
   }, [trace, urlTraceId, location.search, location.state, navigate]);
 }

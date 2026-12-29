@@ -100,6 +100,18 @@ describe('evaluateSpanFilter', () => {
     expect(evaluateSpanFilter(spans, f)).toBe(evaluateSpanFilter(spans, f));
   });
 
+  it('keeps a subtree rooted at a span ID and hides the rest', () => {
+    expect(
+      filteredOutIDs(liftFilterOf({ verb: 'keep', criterion: { shape: 'subtree', spanID: 'child' } }))
+    ).toEqual(new Set(['root', 'sibling']));
+  });
+
+  it('does not hide every span when the subtree root is missing', () => {
+    expect(
+      filteredOutIDs(liftFilterOf({ verb: 'keep', criterion: { shape: 'subtree', spanID: 'missing' } }))
+    ).toEqual(new Set());
+  });
+
   it('hides the spans of a pruned service and their descendants', () => {
     expect(filteredOutIDs(withHiddenServices(REMOVE_FILTER, new Set(['svc-b'])))).toEqual(
       new Set(['child', 'grandchild'])
@@ -633,6 +645,7 @@ describe('clause codec', () => {
     ['k:tokens:0-500', { verb: 'keep', criterion: { shape: 'range', property: 'tokens', min: 0, max: 500 } }],
     ['h:text:tools/call auth', { verb: 'hide', criterion: { shape: 'text', text: 'tools/call auth' } }],
     ['k:attr:http.method:GET', { verb: 'keep', criterion: { shape: 'attr', text: 'http.method:GET' } }],
+    ['k:subtree:child', { verb: 'keep', criterion: { shape: 'subtree', spanID: 'child' } }],
   ];
 
   it.each(cases)('round-trips %s', (encoded, clause) => {

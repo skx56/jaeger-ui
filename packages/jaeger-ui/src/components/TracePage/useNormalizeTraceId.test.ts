@@ -70,6 +70,16 @@ describe('useNormalizeTraceId', () => {
     });
   });
 
+  it('rewrites /trace/{traceId}:{spanId} to the canonical path with a subtree filter', () => {
+    const canonicalId = 'abc123def456';
+    renderHook(() => useNormalizeTraceId(`${canonicalId}:span99`, makeTrace(canonicalId)));
+
+    expect(mockNavigate).toHaveBeenCalledWith(`/trace/${canonicalId}?f=k%3Asubtree%3Aspan99`, {
+      replace: true,
+      state: null,
+    });
+  });
+
   it('does not redirect when trace ID already matches', () => {
     const id = 'abc123def456';
     const trace = makeTrace(id);
